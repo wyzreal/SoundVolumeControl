@@ -70,7 +70,13 @@ READER_REQUIREMENT=$(/bin/cat "$SOURCE_READER_POLICY")
 # Installer restores as xattrs rather than visible files.
 /usr/bin/xattr -cr "$PAYLOAD_ROOT"
 
-COPYFILE_DISABLE=1 /usr/bin/pkgbuild \
+set --
+if [ "${SVC_SIGN_PACKAGE:-0}" = 1 ]; then
+    : "${DEVELOPER_ID_APPLICATION:?Missing Developer ID Application identity}"
+    : "${DEVELOPER_ID_INSTALLER:?Missing Developer ID Installer identity}"
+    set -- --sign "$DEVELOPER_ID_INSTALLER" --timestamp
+fi
+COPYFILE_DISABLE=1 /usr/bin/pkgbuild "$@" \
     --root "$PAYLOAD_ROOT" \
     --component-plist "$SCRIPT_DIR/components.plist" \
     --scripts "$PACKAGE_SCRIPTS" \
@@ -101,6 +107,9 @@ COPYFILE_DISABLE=1 /usr/bin/pkgbuild \
     -volname "SoundVolumeControl $PACKAGE_VERSION" \
     -srcfolder "$DMG_ROOT" \
     "$OUTPUT_DMG"
+if [ "${SVC_SIGN_PACKAGE:-0}" = 1 ]; then
+    /usr/bin/codesign --force --timestamp --sign "$DEVELOPER_ID_APPLICATION" "$OUTPUT_DMG"
+fi
 /usr/bin/hdiutil verify "$OUTPUT_DMG"
 
 echo "Created $OUTPUT_DMG"

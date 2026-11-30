@@ -1,6 +1,6 @@
 # SoundVolumeControl user guide
 
-Version 0.9.3 (build 25) for Apple Silicon and macOS 14+.
+Version 0.9.4 (build 26) for Apple Silicon and macOS 14+.
 
 Audio uses authenticated XPC and anonymous read-only memory. Installed playback
 and hardware reliability still need [validation](validation.md).
@@ -14,8 +14,8 @@ It stays in the menu bar and has no separate window or custom volume slider.
 ## Install from the DMG
 
 1. If an older copy is running, use its **Quit SoundVolumeControl** command.
-2. Download `SoundVolumeControl-0.9.3.dmg` and `SHA256SUMS.txt`, then open the
-   DMG. [0.9.3 GitHub release](https://github.com/wyzreal/SoundVolumeControl/releases/tag/v0.9.3)
+2. Download `SoundVolumeControl-0.9.4.dmg` and `SHA256SUMS.txt`, then open the
+   DMG. [0.9.4 GitHub release](https://github.com/wyzreal/SoundVolumeControl/releases/tag/v0.9.4)
 3. Double-click **Install SoundVolumeControl.pkg**.
 4. Follow Installer and enter an administrator password.
 5. The installer adds `SoundVolumeControl.app` to `/Applications`, installs the
@@ -93,8 +93,9 @@ Software forwarding requires 48 kHz and a physical output whose Core Audio
 client format is 32-bit floating-point PCM. The helper monitors the rate,
 stream formats, and preferred stereo channels during playback. If the output
 becomes incompatible, the app reports an error and attempts to restore the
-physical route. After correcting the format in Audio MIDI Setup, select the
-destination again. The virtual device saves its volume and mute across restarts.
+physical route. The app then watches the failed destination and resumes software volume automatically once
+its format is compatible. Choosing another output cancels that recovery.
+The virtual device saves its volume and mute across restarts.
 
 Startup timeouts retry automatically. Other helper errors are recorded in the
 system log.

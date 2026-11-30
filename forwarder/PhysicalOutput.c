@@ -27,15 +27,15 @@ static bool Read(AudioObjectID object, const AudioObjectPropertyAddress *address
 void SVCPhysicalOutputClose(SVCPhysicalOutput *output) {
     for (UInt32 i = 0; i < output->formatListeners; ++i) {
         (void)AudioObjectRemovePropertyListener(output->streams[i], &virtualFormat,
-                                                output->listener, NULL);
+                                                output->listener, output->listenerContext);
     }
     for (UInt32 i = 0; i < output->startingChannelListeners; ++i) {
         (void)AudioObjectRemovePropertyListener(output->streams[i], &startingChannel,
-                                                output->listener, NULL);
+                                                output->listener, output->listenerContext);
     }
     for (unsigned i = 0; i < output->deviceListeners; ++i) {
         (void)AudioObjectRemovePropertyListener(output->device, &deviceAddresses[i],
-                                                output->listener, NULL);
+                                                output->listener, output->listenerContext);
     }
     free(output->streams);
     *output = (SVCPhysicalOutput){0};
@@ -43,12 +43,12 @@ void SVCPhysicalOutputClose(SVCPhysicalOutput *output) {
 
 const char *SVCPhysicalOutputObserve(SVCPhysicalOutput *output,
                                      AudioDeviceID device, Float64 sampleRate,
-                                     AudioObjectPropertyListenerProc listener) {
-    *output = (SVCPhysicalOutput){.device = device, .sampleRate = sampleRate, .listener = listener};
+                                     AudioObjectPropertyListenerProc listener, void *listenerContext) {
+    *output = (SVCPhysicalOutput){.device = device, .sampleRate = sampleRate, .listener = listener, .listenerContext = listenerContext};
     output->hasPreferredPair = AudioObjectHasProperty(device, &deviceAddresses[preferredStereo]);
     unsigned count = output->hasPreferredPair ? preferredStereo + 1 : streamConfig + 1;
     for (unsigned i = 0; i < count; ++i) {
-        if (AudioObjectAddPropertyListener(device, &deviceAddresses[i], listener, NULL) != noErr) {
+        if (AudioObjectAddPropertyListener(device, &deviceAddresses[i], listener, listenerContext) != noErr) {
             return "Could not monitor the physical output configuration.";
         }
         ++output->deviceListeners;
@@ -64,11 +64,11 @@ const char *SVCPhysicalOutputObserve(SVCPhysicalOutput *output,
     }
     output->streamCount = size / sizeof(AudioStreamID);
     for (UInt32 i = 0; i < output->streamCount; ++i) {
-        if (AudioObjectAddPropertyListener(output->streams[i], &virtualFormat, listener, NULL) != noErr) {
+        if (AudioObjectAddPropertyListener(output->streams[i], &virtualFormat, listener, listenerContext) != noErr) {
             return "Could not monitor the physical output stream format.";
         }
         ++output->formatListeners;
-        if (AudioObjectAddPropertyListener(output->streams[i], &startingChannel, listener, NULL) != noErr) {
+        if (AudioObjectAddPropertyListener(output->streams[i], &startingChannel, listener, listenerContext) != noErr) {
             return "Could not monitor the physical output channel assignments.";
         }
         ++output->startingChannelListeners;
@@ -99,13 +99,13 @@ const char *SVCPhysicalOutputRead(const SVCPhysicalOutput *output, UInt32 stereo
     UInt32 size = 0;
     if (AudioObjectGetPropertyDataSize(output->device, &deviceAddresses[streams], 0, NULL, &size) != noErr
         || size != output->streamCount * sizeof(AudioStreamID)) {
-        return "The physical output stream list changed. Select the output again.";
+        return "The physical output stream list changed.";
     }
     AudioStreamID *current = malloc(size);
     bool same = current && Read(output->device, &deviceAddresses[streams], current, size)
         && memcmp(output->streams, current, size) == 0;
     free(current);
-    if (!same) return "The physical output streams changed. Select the output again.";
+    if (!same) return "The physical output streams changed.";
 
     UInt32 pair[] = {1, 2};
     if (output->hasPreferredPair && !Read(output->device, &deviceAddresses[preferredStereo],

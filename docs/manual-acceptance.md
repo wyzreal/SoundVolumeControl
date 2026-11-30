@@ -1,4 +1,4 @@
-# Manual acceptance — 0.9.3 candidate
+# Manual acceptance — 0.9.4 candidate
 
 ## Historical verification
 
@@ -56,7 +56,7 @@ to install software, switch outputs, or generate test sounds without a request.
 - Physical device/model/connection:
 - Normal output and system-sounds output before installation:
 - Physical nominal sample rate (software routing requires 48 kHz):
-- App/helper/driver versions (expected 0.9.3/build 25):
+- App/helper/driver versions (expected 0.9.4/build 26):
 - DMG checksum/source (see [validation coverage](validation.md)):
 
 Keep System Settings > Sound > Output available for recovery. Use ordinary
@@ -108,10 +108,15 @@ acceptance gate even if unit tests passed.
 - [ ] Test Start at Login across reboot and verify that turning it off is respected.
 - [ ] Test a fixed-volume output at an unsupported sample rate. Confirm the app
   reports the mismatch and leaves a usable physical route. Repeat while playing
-  at 48 kHz by switching to 44.1 or 96 kHz in Audio MIDI Setup.
+  at 48 kHz by switching to 44.1 or 96 kHz in Audio MIDI Setup. On the
+  0.9.4 candidate, return the same device to a compatible format and
+  verify audible forwarding resumes without using the menu. Repeat with a
+  different destination selected during the error and verify it keeps playing.
 - [ ] Select a non-default stereo pair on a multichannel output and verify
   left/right placement. Pause until the physical IOProc stops, then resume and
-  check the onset of playback.
+  check the onset of playback. In Console, filter for process SoundVolumeForwarder
+  and include Info messages. Record the “physical I/O suspended” and “physical
+  I/O resumed” timestamps alongside what you heard on the first sound.
 - [ ] Set a low volume and mute, reload the driver, and verify both controls
   before playing audio.
 - [ ] With a known newer installer release or the automated test fixture,
@@ -147,5 +152,5 @@ Quit the menu app first; only one authenticated reader can connect. The helper
 must match the installed signature policy. No tone is generated in normal use.
 
 Record the final decision as PASS, FAIL, or NOT RUN and link a dated validation
-record. The 0.9.3 package is ad-hoc signed and hardware acceptance
+record. The 0.9.4 package is ad-hoc signed and hardware acceptance
 remains open.

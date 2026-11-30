@@ -6,6 +6,7 @@
 #include "SoundVolumeControlIDs.h"
 #include "../common/StartupTiming.h"
 #include "../common/ForwarderStatus.h"
+#include "../forwarder/PhysicalOutput.h"
 
 #include <stdbool.h>
 #include <sysexits.h>
@@ -216,7 +217,11 @@ static SVCVolumeSupport SVCOutputVolumeSupport(AudioDeviceID device) {
     return SVCVolumeSupportFixed;
 }
 
-@interface SVCAppDelegate : NSObject <NSApplicationDelegate, NSMenuDelegate>
+@interface SVCAppDelegate : NSObject <NSApplicationDelegate, NSMenuDelegate> {
+    SVCPhysicalOutput _formatWatch;
+}
+@property(nonatomic, copy) NSString *formatRecoveryUID;
+@property(nonatomic) BOOL formatCheckPending;
 @property(nonatomic, strong) NSStatusItem *statusItem;
 @property(nonatomic, strong) NSMenu *menu;
 @property(nonatomic, strong) NSMenuItem *statusMenuItem;
@@ -254,6 +259,7 @@ static SVCVolumeSupport SVCOutputVolumeSupport(AudioDeviceID device) {
 - (BOOL)prepareOutputForForwarding:(NSString **)outUID detail:(NSString **)outDetail;
 - (void)defaultDevicesDidChange;
 - (void)audioHardwareDidChange;
+- (void)scheduleFormatCheckAfter:(NSTimeInterval)delay;
 - (BOOL)launchForwarder;
 - (BOOL)selectSoundVolumeWithDetail:(NSString **)outDetail;
 - (void)scheduleAfterSeconds:(NSTimeInterval)seconds action:(dispatch_block_t)action;
@@ -275,6 +281,18 @@ static OSStatus SVCDefaultDeviceChanged(
     SVCAppDelegate *delegate = (__bridge SVCAppDelegate *)clientData;
     dispatch_async(dispatch_get_main_queue(), ^{
         [delegate audioHardwareDidChange];
+    });
+    return noErr;
+}
+
+static OSStatus SVCRecoveryFormatChanged(AudioObjectID object, UInt32 count,
+    const AudioObjectPropertyAddress addresses[], void *context) {
+    (void)object;
+    (void)count;
+    (void)addresses;
+    SVCAppDelegate *delegate = (__bridge SVCAppDelegate *)context;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [delegate scheduleFormatCheckAfter:SVCDeviceSettleDelay];
     });
     return noErr;
 }
@@ -1236,6 +1254,34 @@ static OSStatus SVCDefaultDeviceChanged(
     }];
 }
 
+// Rebind the stream listeners because a hardware format change can replace the
+// stream objects. Register before reading to cover changes during restoration.
+- (BOOL)observeFormatForUID:(NSString *)uid {
+    SVCPhysicalOutputClose(&_formatWatch);
+    AudioDeviceID device = SVCDeviceForUID(uid);
+    if (device == kAudioObjectUnknown || SVCPhysicalOutputObserve(&_formatWatch, device,
+        kSVCSampleRate, SVCRecoveryFormatChanged, (__bridge void *)self) != NULL) {
+        SVCPhysicalOutputClose(&_formatWatch);
+        [self scheduleFormatCheckAfter:3];
+        return NO;
+    }
+    UInt32 stereo[2];
+    return SVCPhysicalOutputRead(&_formatWatch, stereo) == NULL;
+}
+
+- (void)scheduleFormatCheckAfter:(NSTimeInterval)delay {
+    if (self.formatRecoveryUID == nil || self.formatCheckPending || self.quitting) return;
+    self.formatCheckPending = YES;
+    NSUInteger generation = self.launchGeneration;
+    [self scheduleAfterSeconds:delay action:^{
+        if (self.quitting || generation != self.launchGeneration) return;
+        self.formatCheckPending = NO;
+        [self defaultDevicesDidChange];
+        if (generation != self.launchGeneration || self.formatRecoveryUID == nil) return;
+        if ([self observeFormatForUID:self.formatRecoveryUID]) [self restartForwarder:nil];
+    }];
+}
+
 - (void)handleForwarderExitWithStatus:(int)status reason:(NSTaskTerminationReason)reason {
     if ((!self.forwarderReady && reason == NSTaskTerminationReasonExit && status == EX_TEMPFAIL)
         || (self.forwarderReady && reason == NSTaskTerminationReasonUncaughtSignal)) {
@@ -1252,8 +1298,15 @@ static OSStatus SVCDefaultDeviceChanged(
     }
     os_log_error(OS_LOG_DEFAULT, "SoundVolumeControl: audio helper stopped with terminal status %{public}d", status);
     self.appState = SVCAppStateError;
-    (void)[self restorePhysicalDefaults:NULL];
+    NSString *restoreError = nil;
+    BOOL restored = [self restorePhysicalDefaults:&restoreError];
     self.startingPhysicalDefaultUID = [self currentPhysicalDefaultUID];
+    if (!restored && restoreError.length > 0) {
+        self.errorDetail = restoreError;
+    } else if (restored && reason == NSTaskTerminationReasonExit && status == EX_CONFIG) {
+        self.formatRecoveryUID = self.physicalOutputUID;
+        [self scheduleFormatCheckAfter:SVCDeviceSettleDelay];
+    }
 }
 
 - (void)forwarderStartupTimedOutForGeneration:(NSUInteger)generation {
@@ -1341,6 +1394,9 @@ static OSStatus SVCDefaultDeviceChanged(
 }
 
 - (void)stopForwarder {
+    self.formatRecoveryUID = nil;
+    self.formatCheckPending = NO;
+    SVCPhysicalOutputClose(&_formatWatch);
     if (self.startupRetryPending) {
         os_log_info(OS_LOG_DEFAULT, "SoundVolumeControl: pending audio startup retry cancelled");
     }

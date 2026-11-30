@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.4 — 2026-11-30
+
+- Automatically resume forwarding when the selected output returns to a compatible format. Choosing another output cancels recovery for the previous device.
+- Build explicitly for Apple Silicon and audit the architecture of the packaged executables.
+- Add Developer ID signing and notarization targets for future distribution builds. The 0.9.4 installer uses ad-hoc signatures.
+- Log physical I/O suspend and resume events for hardware playback checks.
+
 ## 0.9.3 — 2026-11-27
 
 - Monitor physical output rate and stream-format changes during playback, route stereo to the preferred channels, and downmix stereo for mono outputs.

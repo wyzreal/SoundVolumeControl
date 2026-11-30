@@ -1,6 +1,6 @@
-# Developer guide — 0.9.3
+# Developer guide — 0.9.4
 
-All app/helper/driver bundles are 0.9.3/build 25. Native arm64, macOS 14+,
+All app/helper/driver bundles are 0.9.4/build 26. Native arm64, macOS 14+,
 system frameworks only. The fourth executable is a small XPC broker.
 
 ## Components
@@ -25,7 +25,7 @@ It is not linked into production. Old shm names remain only for migration cleanu
 ```sh
 make check
 make dmg
-sh packaging/audit-dmg.sh dist/SoundVolumeControl-0.9.3.dmg
+sh packaging/audit-dmg.sh dist/SoundVolumeControl-0.9.4.dmg
 ```
 
 Targets: driver-test, processor-test, shared-reader-test, volume-curve-test,
@@ -66,6 +66,21 @@ selection. The app lifecycle fixture covers the red-over-yellow status priority.
 There is no circular binary-hash dependency. Never re-sign after generating
 pins. The current build is ad-hoc signed. A notarized release needs Developer ID
 signing and regeneration/retesting of every pin after final signing.
+All release executables target arm64 explicitly. The package audit also checks
+the architecture of the installed binaries and both copies of the verifier.
+
+For a distribution build, export `DEVELOPER_ID_APPLICATION` and
+`DEVELOPER_ID_INSTALLER` with the respective certificate names in your
+keychain, then run `make developer-id-dmg`. This runs the tests and rebuilds
+the products in `.build/developer-id`, signing before computing each pin.
+The signed installer and disk image are audited under `dist/developer-id`.
+
+To submit the signed DMG to Apple, export `NOTARY_PROFILE` with the name
+of your notarytool keychain profile and run `make notarize-dmg`. This
+submits the outer DMG, waits, staples and validates the ticket, and repeats
+the package audit. Generate the distribution checksum after stapling.
+[Apple’s Mac software packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
+
 For 1.0, use the final Developer ID-signed, notarized package for clean
 installation, upgrade, uninstall, and hardware acceptance before publishing.
 
@@ -94,7 +109,7 @@ To make an update discoverable in the app, publish a stable GitHub Release
 tagged `vMAJOR.MINOR.PATCH` with the audited `SoundVolumeControl-MAJOR.MINOR.PATCH.dmg`
 attached. Use a unique version for each published update and keep the tag,
 bundle versions, and DMG filename in sync. Attach the DMG before publishing.
-The checker in 0.9.3 compares all published stable version
+The checker in 0.9.4 compares all published stable version
 tags and offers the highest version newer than the installed one that has
 the matching DMG. Mark new releases as Latest for the 0.8.9 through
 0.9.1 builds, which use that GitHub designation. Share prerelease download

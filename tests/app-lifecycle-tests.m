@@ -85,6 +85,8 @@ static id TestStandardDefaults(id self, SEL selector) {
 // Model helper exits and the scheduler without launching processes, changing
 // audio devices, or waiting through repeated cold-start deadlines.
 @interface SVCRetryTestDelegate : SVCTestDelegate
+@property BOOL formatCompatible;
+@property NSUInteger formatChecks;
 @property NSUInteger launches;
 @property(nonatomic, strong) NSMutableArray<dispatch_block_t> *scheduled;
 @property(nonatomic, strong) NSMutableArray<NSNumber *> *delays;
@@ -93,6 +95,11 @@ static id TestStandardDefaults(id self, SEL selector) {
 @end
 
 @implementation SVCRetryTestDelegate
+- (BOOL)observeFormatForUID:(NSString *)uid {
+    assert([uid isEqual:self.physicalOutputUID]);
+    self.formatChecks++;
+    return self.formatCompatible;
+}
 - (instancetype)init {
     self = [super init];
     if (self != nil) {
@@ -145,6 +152,28 @@ static SVCRetryTestDelegate *StartRetryFixture(void) {
     delegate.mockPhysicalDefaultUID = @"fixed-output";
     assert([delegate launchForwarder]);
     return delegate;
+}
+
+static void TestFormatRecovery(void) {
+    SVCRetryTestDelegate *delegate = StartRetryFixture();
+    [delegate handleForwarderExitWithStatus:EX_CONFIG reason:NSTaskTerminationReasonExit];
+    [delegate runNextScheduled];
+    assert(delegate.appState == SVCAppStateError && delegate.launches == 1);
+    assert(delegate.formatChecks == 1 && delegate.scheduled.count == 0);
+    delegate.formatCompatible = YES;
+    [delegate scheduleFormatCheckAfter:0];
+    [delegate scheduleFormatCheckAfter:0];
+    assert(delegate.scheduled.count == 1);
+    [delegate runNextScheduled];
+    [delegate runNextScheduled];
+    assert(delegate.launches == 2 && delegate.formatRecoveryUID == nil);
+
+    [delegate handleForwarderExitWithStatus:EX_CONFIG reason:NSTaskTerminationReasonExit];
+    [delegate stopForwarder];
+    [delegate runNextScheduled];
+    assert(delegate.launches == 2 && delegate.formatChecks == 2);
+    [delegate handleForwarderExitWithStatus:EXIT_FAILURE reason:NSTaskTerminationReasonExit];
+    assert(delegate.formatRecoveryUID == nil && delegate.scheduled.count == 0);
 }
 
 static void TemporaryStartupExit(SVCRetryTestDelegate *delegate) {
@@ -303,6 +332,23 @@ static SVCRetryTestDelegate *StartPhysicalFixture(BOOL ready) {
         assert(delegate.forwarderReady && delegate.selections == 1);
     }
     return delegate;
+}
+
+static void TestActiveFormatFailureAndDeviceSwitch(void) {
+    SVCRetryTestDelegate *delegate = StartPhysicalFixture(YES);
+    delegate.mockRestoredOutputUID = @"first-output";
+    [delegate consumeForwarderLine:@"{\"event\":\"error\",\"detail\":\"Output format changed\"}"];
+    [delegate forwarderDidTerminateWithStatus:EX_CONFIG reason:NSTaskTerminationReasonExit
+                                  generation:delegate.launchGeneration];
+    assert([delegate.currentPhysicalDefaultUID isEqual:@"first-output"]);
+    assert([delegate.formatRecoveryUID isEqual:@"first-output"]);
+    // A switch before the pending format check must give the new route priority.
+    delegate.mockPhysicalDefaultUID = @"second-output";
+    delegate.formatCompatible = YES;
+    [delegate runNextScheduled];
+    assert(delegate.formatRecoveryUID == nil && delegate.formatChecks == 0);
+    [delegate runNextScheduled];
+    assert([delegate.launchedPhysicalUID isEqual:@"second-output"]);
 }
 
 static void TestPhysicalOutputSwitching(void) {
@@ -1056,6 +1102,8 @@ int main(void) {
         assert([delegate applicationShouldTerminate:sender] == NSTerminateNow);
         assert(delegate.restorations == 3);
 
+        TestFormatRecovery();
+        TestActiveFormatFailureAndDeviceSwitch();
         TestColdStartupRecovery();
         TestRetryCancellation();
         TestWatchdogAndFailureBoundaries();

@@ -618,6 +618,8 @@ static bool UpdateOutputActivity(SVCForwarderContext *context) {
         ReportStatus(desired ? "resuming physical output" : "suspending physical output", status);
         return false;
     }
+    os_log_info(OS_LOG_DEFAULT, "SoundVolumeControl physical I/O %{public}s",
+                desired ? "resumed" : "suspended");
     context->physicalIORunning = desired;
     return true;
 }
@@ -825,7 +827,7 @@ int main(int argc, const char *argv[]) {
             if (physicalNameRef != NULL) {
                 CFRelease(physicalNameRef);
             }
-            return EXIT_FAILURE;
+            return virtualRate == kSVCSampleRate ? EX_CONFIG : EXIT_FAILURE;
         }
 
         os_log_info(OS_LOG_DEFAULT, "SoundVolumeControl: waiting for authenticated driver buffer");
@@ -897,13 +899,13 @@ int main(int argc, const char *argv[]) {
         fprintf(progress, "Initial software gain: %.6f\n", initialGain);
 
         const char *configError = SVCPhysicalOutputObserve(&context.physicalOutput,
-            context.physicalDevice, virtualRate, PhysicalConfigurationChanged);
+            context.physicalDevice, virtualRate, PhysicalConfigurationChanged, NULL);
         if (configError != NULL || !ValidatePhysicalOutput(&context)) {
             if (configError != NULL) ReportHelperError("%s", configError);
             Cleanup(&context);
             CFRelease(physicalUIDRef);
             if (physicalNameRef != NULL) CFRelease(physicalNameRef);
-            return EXIT_FAILURE;
+            return configError == NULL ? EX_CONFIG : EXIT_FAILURE;
         }
 
         AudioObjectPropertyAddress volume = Address(
@@ -987,9 +989,9 @@ int main(int argc, const char *argv[]) {
             Cleanup(&context);
             CFRelease(physicalUIDRef);
             if (physicalNameRef != NULL) CFRelease(physicalNameRef);
-            return EXIT_FAILURE;
+            return EX_CONFIG;
         }
-        bool outputFailed = false;
+        int exitStatus = EXIT_SUCCESS;
         time_t endTime = runSeconds == 0 ? 0 : time(NULL) + (time_t)runSeconds;
         fputs("Forwarder ready.\n", progress);
         fflush(progress);
@@ -1001,7 +1003,7 @@ int main(int argc, const char *argv[]) {
                    && SVCReaderIsAlive(context.secureReader)
                    && DefaultOutput() != context.virtualDevice) {
                 if (!ValidatePhysicalOutput(&context)) {
-                    outputFailed = true;
+                    exitStatus = EX_CONFIG;
                     break;
                 }
                 (void)dispatch_semaphore_wait(
@@ -1010,20 +1012,20 @@ int main(int argc, const char *argv[]) {
                 );
             }
         }
-        if (!outputFailed && !gShouldStop && (endTime == 0 || time(NULL) < endTime)
+        if (exitStatus == EXIT_SUCCESS && !gShouldStop && (endTime == 0 || time(NULL) < endTime)
             && SVCReaderIsAlive(context.secureReader)) {
             fputs("Forwarding is active.\n", progress);
             EmitStatus(SVC_STATUS_ACTIVE, nil);
         }
         fflush(progress);
-        while (!outputFailed && !gShouldStop && (endTime == 0 || time(NULL) < endTime)) {
+        while (exitStatus == EXIT_SUCCESS && !gShouldStop && (endTime == 0 || time(NULL) < endTime)) {
             if (!ValidatePhysicalOutput(&context)) {
-                outputFailed = true;
+                exitStatus = EX_CONFIG;
                 break;
             }
             if (!SVCReaderIsAlive(context.secureReader)) {
                 ReportHelperError("Audio broker failed: connection revoked or stopped.");
-                outputFailed = true;
+                exitStatus = EXIT_FAILURE;
                 break;
             }
             if (!alwaysActive && DefaultOutput() != context.virtualDevice) {
@@ -1032,7 +1034,7 @@ int main(int argc, const char *argv[]) {
                 break;
             }
             if (!UpdateOutputActivity(&context)) {
-                outputFailed = true;
+                exitStatus = EXIT_FAILURE;
                 break;
             }
             (void)dispatch_semaphore_wait(
@@ -1069,6 +1071,6 @@ int main(int argc, const char *argv[]) {
         if (physicalNameRef != NULL) {
             CFRelease(physicalNameRef);
         }
-        return outputFailed ? EXIT_FAILURE : EXIT_SUCCESS;
+        return exitStatus;
     }
 }

@@ -9,6 +9,7 @@ typedef struct {
     AudioDeviceID device;
     Float64 sampleRate;
     AudioObjectPropertyListenerProc listener;
+    void *listenerContext;
     unsigned deviceListeners;
     bool hasPreferredPair;
     AudioStreamID *streams;
@@ -19,7 +20,7 @@ typedef struct {
 
 const char *SVCPhysicalOutputObserve(SVCPhysicalOutput *output,
                                      AudioDeviceID device, Float64 sampleRate,
-                                     AudioObjectPropertyListenerProc listener);
+                                     AudioObjectPropertyListenerProc listener, void *listenerContext);
 const char *SVCPhysicalOutputRead(const SVCPhysicalOutput *output,
                                   UInt32 stereoChannels[2]);
 void SVCPhysicalOutputClose(SVCPhysicalOutput *output);

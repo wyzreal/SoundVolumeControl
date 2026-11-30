@@ -1,7 +1,14 @@
 CC := xcrun clang
-CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -mmacosx-version-min=14.0
+CFLAGS := -arch arm64 -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -mmacosx-version-min=14.0
 FORWARDER_CFLAGS := $(CFLAGS)
 BUILD_DIR := .build
+PRODUCT_SIGN := --sign -
+ifeq ($(BUILD_DIR),.build/developer-id)
+ifeq ($(strip $(DEVELOPER_ID_APPLICATION)),)
+$(error Set DEVELOPER_ID_APPLICATION for the Developer ID build)
+endif
+PRODUCT_SIGN := --timestamp --sign "$(DEVELOPER_ID_APPLICATION)"
+endif
 DRIVER_NAME := SoundVolumeControl
 DRIVER_BUNDLE := $(BUILD_DIR)/$(DRIVER_NAME).driver
 DRIVER_BINARY := $(DRIVER_BUNDLE)/Contents/MacOS/$(DRIVER_NAME)
@@ -56,7 +63,7 @@ all: driver forwarder menu-app $(READER_POLICY) probe $(ROUTE_VERIFY) driver-tes
 $(BROKER): broker/main.c common/SecureAudio.h common/SharedAudio.h
 	mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -fblocks -Icommon $< -framework CoreFoundation -framework SystemConfiguration -o $@
-	/usr/bin/codesign --force --options runtime --sign - "$@"
+	/usr/bin/codesign --force --options runtime $(PRODUCT_SIGN) "$@"
 
 $(POLICY_TOOL): tools/signing-policy.c
 	mkdir -p $(BUILD_DIR)
@@ -92,7 +99,7 @@ secure-test: $(SECURE_MEMORY_TEST) $(SECURE_BROKER_TEST) $(SECURE_WRITER_TEST) $
 driver: $(DRIVER_BUNDLE)
 
 $(DRIVER_BUNDLE): $(DRIVER_BINARY) $(DRIVER_PLIST)
-	/usr/bin/codesign --force --sign - "$@"
+	/usr/bin/codesign --force --options runtime $(PRODUCT_SIGN) "$@"
 	touch "$@"
 
 $(DRIVER_BINARY): driver/SoundVolumeControl.c driver/SoundVolumeControlIDs.h common/SharedAudio.h common/SecureAudio.h $(SECURE_MEMORY) $(SECURE_WRITER) common/VolumeCurve.h
@@ -108,7 +115,7 @@ $(DRIVER_PLIST): driver/Info.plist $(BROKER) $(POLICY_TOOL)
 forwarder: $(FORWARDER_APP)
 
 $(FORWARDER_APP): $(FORWARDER_BINARY) $(FORWARDER_PLIST)
-	/usr/bin/codesign --force --options runtime --sign - "$@"
+	/usr/bin/codesign --force --options runtime $(PRODUCT_SIGN) "$@"
 	touch "$@"
 
 $(FORWARDER_BINARY): forwarder/main.m forwarder/PhysicalOutput.c forwarder/PhysicalOutput.h forwarder/OutputActivity.h common/ForwarderStatus.h common/StartupTiming.h forwarder/AudioProcessor.c forwarder/AudioProcessor.h forwarder/SharedAudioReader.c forwarder/SharedAudioReader.h driver/SoundVolumeControlIDs.h common/SharedAudio.h common/SecureAudio.h $(SECURE_MEMORY) $(SECURE_READER) common/VolumeCurve.h
@@ -126,12 +133,12 @@ $(FORWARDER_PLIST): forwarder/Info.plist $(BROKER) $(POLICY_TOOL)
 menu-app: $(MENU_APP)
 
 $(MENU_APP): $(MENU_BINARY) $(MENU_HELPER_APP) $(MENU_PLIST) $(MENU_ICON)
-	/usr/bin/codesign --force --sign - "$@"
+	/usr/bin/codesign --force --options runtime $(PRODUCT_SIGN) "$@"
 	touch "$@"
 
-$(MENU_BINARY): app/main.m common/ForwarderStatus.h common/StartupTiming.h driver/SoundVolumeControlIDs.h $(UPDATE_SOURCES) $(UPDATE_HEADERS)
+$(MENU_BINARY): app/main.m forwarder/PhysicalOutput.h forwarder/PhysicalOutput.c common/ForwarderStatus.h common/StartupTiming.h driver/SoundVolumeControlIDs.h $(UPDATE_SOURCES) $(UPDATE_HEADERS)
 	mkdir -p $(dir $@)
-	$(CC) $(FORWARDER_CFLAGS) -fobjc-arc -fblocks -Idriver app/main.m $(UPDATE_SOURCES) \
+	$(CC) $(FORWARDER_CFLAGS) -fobjc-arc -fblocks -Idriver app/main.m forwarder/PhysicalOutput.c $(UPDATE_SOURCES) \
 		-framework AppKit -framework CoreAudio -framework Foundation \
 		-framework ServiceManagement -o $@
 
@@ -163,6 +170,9 @@ probe-run: $(PROBE)
 $(ROUTE_VERIFY): tools/audio-route-verify.c driver/SoundVolumeControlIDs.h common/VolumeCurve.h
 	mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -Icommon -Idriver $< -framework CoreAudio -framework CoreFoundation -o $@
+ifeq ($(BUILD_DIR),.build/developer-id)
+	/usr/bin/codesign --force --options runtime $(PRODUCT_SIGN) "$@"
+endif
 
 audio-route-verify: $(ROUTE_VERIFY)
 	$(ROUTE_VERIFY)
@@ -215,9 +225,9 @@ privacy-audit: $(DRIVER_BUNDLE) $(FORWARDER_APP) $(MENU_APP)
 	! /usr/bin/strings $(BROKER) | /usr/bin/grep -q test-revoke
 
 .PHONY: ipc-test app-test
-$(APP_TEST): tests/app-lifecycle-tests.m common/ForwarderStatus.h common/StartupTiming.h app/main.m driver/SoundVolumeControlIDs.h $(UPDATE_SOURCES) $(UPDATE_HEADERS)
+$(APP_TEST): tests/app-lifecycle-tests.m forwarder/PhysicalOutput.h forwarder/PhysicalOutput.c common/ForwarderStatus.h common/StartupTiming.h app/main.m driver/SoundVolumeControlIDs.h $(UPDATE_SOURCES) $(UPDATE_HEADERS)
 	mkdir -p $(BUILD_DIR)
-	$(CC) $(FORWARDER_CFLAGS) -fobjc-arc -fblocks -Idriver $< $(UPDATE_SOURCES) \
+	$(CC) $(FORWARDER_CFLAGS) -fobjc-arc -fblocks -Idriver $< forwarder/PhysicalOutput.c $(UPDATE_SOURCES) \
 		-framework AppKit -framework CoreAudio -framework Foundation \
 		-framework ServiceManagement -o $@
 
@@ -262,6 +272,25 @@ dmg: $(DMG)
 $(DMG): check $(PACKAGE_FILES) LICENSE
 	packaging/build-dmg.sh $(MENU_APP) $(DRIVER_BUNDLE) $(ROUTE_VERIFY) \
 		LICENSE $(APP_VERSION) "$@" $(BROKER) $(READER_POLICY)
+
+.PHONY: developer-id-dmg notarize-dmg
+SIGNED_BUILD := .build/developer-id
+SIGNED_DMG := dist/developer-id/SoundVolumeControl-$(APP_VERSION).dmg
+
+developer-id-dmg:
+	@test -n "$$DEVELOPER_ID_APPLICATION" && test -n "$$DEVELOPER_ID_INSTALLER" || { echo "Set DEVELOPER_ID_APPLICATION and DEVELOPER_ID_INSTALLER."; exit 1; }
+	$(MAKE) DEVELOPER_ID_APPLICATION= DEVELOPER_ID_INSTALLER= check
+	$(MAKE) -B BUILD_DIR=$(SIGNED_BUILD) driver menu-app $(SIGNED_BUILD)/audio-route-verify $(SIGNED_BUILD)/reader.requirement
+	SVC_SIGN_PACKAGE=1 packaging/build-dmg.sh $(SIGNED_BUILD)/SoundVolumeControl.app $(SIGNED_BUILD)/SoundVolumeControl.driver $(SIGNED_BUILD)/audio-route-verify LICENSE $(APP_VERSION) "$(SIGNED_DMG)" $(SIGNED_BUILD)/org.soundvolumecontrol.broker $(SIGNED_BUILD)/reader.requirement
+	sh packaging/audit-dmg.sh "$(SIGNED_DMG)" $(SIGNED_BUILD)
+
+notarize-dmg:
+	@test -n "$$NOTARY_PROFILE" || { echo "Set NOTARY_PROFILE to a notarytool keychain profile."; exit 1; }
+	sh packaging/audit-dmg.sh "$(SIGNED_DMG)" $(SIGNED_BUILD)
+	xcrun notarytool submit "$(SIGNED_DMG)" --keychain-profile "$$NOTARY_PROFILE" --wait
+	xcrun stapler staple "$(SIGNED_DMG)"
+	xcrun stapler validate "$(SIGNED_DMG)"
+	sh packaging/audit-dmg.sh "$(SIGNED_DMG)" $(SIGNED_BUILD)
 
 clean:
 	rm -rf $(BUILD_DIR)

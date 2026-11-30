@@ -1,8 +1,8 @@
 # Menu-bar app
 
-- App: 0.9.3 (build 25), native arm64
-- Embedded helper: 0.9.3 (build 25)
-- Driver: 0.9.3 (build 25)
+- App: 0.9.4 (build 26), native arm64
+- Embedded helper: 0.9.4 (build 26)
+- Driver: 0.9.4 (build 26)
 - Small authenticated XPC broker, with no UI or audio processing
 - Minimum macOS: 14.0
 
@@ -32,7 +32,7 @@ also offers **Output Device**, **Start at Login**, About, and Quit.
 ## Update checks
 
 **Check for Updates…** checks for a newer published stable GitHub release with
-a compatible installer DMG and reports the result. The 0.9.3 updater
+a compatible installer DMG and reports the result. The 0.9.4 updater
 compares published stable versions numerically and offers the highest one
 with a matching installer. The 0.8.9 through 0.9.1 builds use the release
 GitHub marks as Latest.
@@ -73,7 +73,10 @@ Each startup attempt has a 25-second watchdog. Temporary startup failures and
 unexpected signals after readiness restore the physical outputs and retry,
 with delays of 1, 2, 4, 8, then at most 15 seconds. Authentication, busy-reader,
 and format failures end that attempt. The app keeps monitoring for output
-changes. Quit and output changes cancel pending retries.
+changes. A physical configuration error also starts
+a watch on the failed destination after the app restores the defaults. Once
+the format is compatible, the app repeats the normal readiness handshake.
+Quit and output changes cancel pending recovery.
 
 Quit restores the default normal output and default system-sounds output
 before stopping the helper. Each selector is changed only if it still points

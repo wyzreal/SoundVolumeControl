@@ -1,4 +1,4 @@
-SoundVolumeControl 0.9.3 (build 25)
+SoundVolumeControl 0.9.4 (build 26)
 ==================================
 
 INSTALL MANUALLY
@@ -68,8 +68,8 @@ are pending. First test playback, native controls, 60%, mute, and Quit.
 If sound is absent, select your real output in System Settings > Sound > Output
 and report any SoundVolumeControl errors from Console plus macOS and output-device details.
 
-This build uses ad-hoc signatures. macOS may ask for approval in Privacy &
-Security. The GitHub release includes SHA256SUMS.txt to verify the DMG.
+See the release notes for signing and notarization status. The GitHub
+release includes SHA256SUMS.txt to verify the DMG.
 
 The driver also reconnects if the broker service is unavailable during boot.
 Startup reader resets have their existing bounded retries (error 54).

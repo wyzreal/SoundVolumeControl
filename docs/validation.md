@@ -5,6 +5,15 @@ behavior, and update checks. Use the
 [manual checklist](manual-acceptance.md) to record audible playback and
 hardware reliability for the 1.0 decision.
 
+## Installed 0.9.3 hardware baseline
+
+On 2026-11-27 the read-only route verifier on the installed 0.9.3 driver
+found a live 48 kHz stereo output, zero inputs, and writable volume and mute
+controls. The HAL proxy declined the in/out conversion call. Its mapping was
+checked through the reported control values and range; the direct conversion
+call remains covered by the driver contract tests. This baseline covers the
+published driver. Audible onset and format recovery in 0.9.4 still require an installed playback test.
+
 ## 0.9.0 update discovery test
 
 On 2026-11-22, `make check` and the DMG audit passed for 0.9.0/build 22.
@@ -62,7 +71,7 @@ command compiled out of production.
 
 ```sh
 make dmg
-sh packaging/audit-dmg.sh dist/SoundVolumeControl-0.9.3.dmg
+sh packaging/audit-dmg.sh dist/SoundVolumeControl-0.9.4.dmg
 ```
 
 The audit mounts the DMG read-only and expands the package. It checks the

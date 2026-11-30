@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
-if [ "$#" -ne 1 ]; then echo "usage: $0 DMG" >&2; exit 64; fi
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then echo "usage: $0 DMG [BUILD_DIR]" >&2; exit 64; fi
 IMAGE=$1
+BUILD_DIR=${2:-.build}
 EXPECTED_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' app/Info.plist)
 AUDIT_WORK=$(/usr/bin/mktemp -d /private/tmp/svc-dmg-audit.XXXXXX)
 MOUNT="$AUDIT_WORK/mount"
@@ -21,6 +22,16 @@ HELPER="$APP/Contents/Helpers/SoundVolumeForwarder.app"
 DRIVER="$PAYLOAD/Library/Audio/Plug-Ins/HAL/SoundVolumeControl.driver"
 BROKER="$PAYLOAD/Library/PrivilegedHelperTools/org.soundvolumecontrol.broker"
 POLICY="$PAYLOAD/Library/Application Support/SoundVolumeControl/reader.requirement"
+for EXECUTABLE in "$APP/Contents/MacOS/SoundVolumeControl" "$HELPER/Contents/MacOS/SoundVolumeForwarder" "$DRIVER/Contents/MacOS/SoundVolumeControl" "$BROKER" "$AUDIT_WORK/expanded/Scripts/audio-safety" "$MOUNT/.support/audio-route-verify"; do
+    /usr/bin/lipo -verify_arch arm64 "$EXECUTABLE"
+done
+if [ "$BUILD_DIR" = .build/developer-id ]; then
+    for ITEM in "$IMAGE" "$APP" "$HELPER" "$DRIVER" "$BROKER" "$AUDIT_WORK/expanded/Scripts/audio-safety" "$MOUNT/.support/audio-route-verify"; do
+        /usr/bin/codesign --verify --strict -R 'anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$ITEM"
+    done
+    /usr/sbin/pkgutil --check-signature "$MOUNT/Install SoundVolumeControl.pkg" > "$AUDIT_WORK/installer-signature"
+    /usr/bin/grep -q '1. Developer ID Installer:' "$AUDIT_WORK/installer-signature"
+fi
 for BUNDLE in "$APP" "$HELPER" "$DRIVER"; do
     /usr/bin/codesign --verify --strict "$BUNDLE"
     VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$BUNDLE/Contents/Info.plist")
@@ -36,13 +47,13 @@ for BUNDLE in "$HELPER" "$DRIVER"; do
 done
 /usr/bin/cmp "$APP/Contents/Resources/AppIcon.icns" app/Assets/AppIcon.icns
 [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$APP/Contents/Info.plist")" = AppIcon ]
-/usr/bin/cmp "$APP/Contents/MacOS/SoundVolumeControl" .build/SoundVolumeControl.app/Contents/MacOS/SoundVolumeControl
-/usr/bin/cmp "$HELPER/Contents/MacOS/SoundVolumeForwarder" .build/SoundVolumeForwarder.app/Contents/MacOS/SoundVolumeForwarder
-/usr/bin/cmp "$DRIVER/Contents/MacOS/SoundVolumeControl" .build/SoundVolumeControl.driver/Contents/MacOS/SoundVolumeControl
-/usr/bin/cmp "$BROKER" .build/org.soundvolumecontrol.broker
-/usr/bin/cmp "$POLICY" .build/reader.requirement
+/usr/bin/cmp "$APP/Contents/MacOS/SoundVolumeControl" "$BUILD_DIR"/SoundVolumeControl.app/Contents/MacOS/SoundVolumeControl
+/usr/bin/cmp "$HELPER/Contents/MacOS/SoundVolumeForwarder" "$BUILD_DIR"/SoundVolumeForwarder.app/Contents/MacOS/SoundVolumeForwarder
+/usr/bin/cmp "$DRIVER/Contents/MacOS/SoundVolumeControl" "$BUILD_DIR"/SoundVolumeControl.driver/Contents/MacOS/SoundVolumeControl
+/usr/bin/cmp "$BROKER" "$BUILD_DIR"/org.soundvolumecontrol.broker
+/usr/bin/cmp "$POLICY" "$BUILD_DIR"/reader.requirement
 /usr/bin/cmp "$MOUNT/README.txt" packaging/dmg/README.txt
-/usr/bin/cmp "$AUDIT_WORK/expanded/Scripts/audio-safety" .build/audio-route-verify
+/usr/bin/cmp "$AUDIT_WORK/expanded/Scripts/audio-safety" "$BUILD_DIR"/audio-route-verify
 /usr/bin/cmp "$AUDIT_WORK/expanded/Scripts/preinstall" packaging/installer-scripts/preinstall
 /usr/bin/cmp "$AUDIT_WORK/expanded/Scripts/postinstall" packaging/installer-scripts/postinstall
 ! /usr/bin/nm -u "$BROKER" "$DRIVER/Contents/MacOS/SoundVolumeControl" "$HELPER/Contents/MacOS/SoundVolumeForwarder" | /usr/bin/grep -E -q '_shm_open|_AudioHardwareCreateProcessTap|_AVCapture'
